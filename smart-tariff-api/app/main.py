@@ -974,17 +974,20 @@ def gas_cost_today():
 
         return payload
 
-    except Exception:
-        fallback = {
-            "kwh": 0.0,
-            "rate": store["gas"]["last_rate"],
-            "standing_charge": store["gas"]["standing_charge"],
-            "cost_total": None,
-            "updated_utc": store["last_update"]
-        }
-
-        mqtt_pub("gas/cost_today", fallback)
-        return fallback
+        except HTTPException:
+            raise
+        
+        except Exception as e:
+            logger.exception(
+                "GAS COST: failed to calculate today's usage: %s",
+                e,
+            )
+        
+            # Do not publish a false zero. Retain the last valid MQTT state.
+            raise HTTPException(
+                status_code=503,
+                detail="Gas consumption data temporarily unavailable",
+            )
 
 @app.get("/debug/entities")
 def debug_entities():
