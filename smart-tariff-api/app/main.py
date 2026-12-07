@@ -933,62 +933,105 @@ def electricity_cost_today():
 
 @app.get("/gas/cost/today")
 def gas_cost_today():
-    """Compute today's gas cost with single rate + standing charge."""
+    """
+    Calculate today's gas consumption and cost using the Bright
+    'gas consumption' resource.
+
+    If Bright is temporarily unavailable, do not publish a false zero
+    to MQTT because Home Assistant may treat it as a meter reset.
+    """
+    if glow is None:
+        raise HTTPException(
+            status_code=503,
+            detail="Bright client is unavailable",
+        )
+
     try:
         gr = glow.get_gas_consumption_resource()
+
         if not gr:
             raise HTTPException(
                 status_code=503,
-                detail="Gas consumption resource not available",
+                detail="Gas consumption resource is unavailable",
             )
 
-        rdgs = glow.get_recent_readings(gr, minutes=24*60, period="PT30M")
+        rdgs = glow.get_recent_readings(
+            gr,
+            minutes=24 * 60,
+            period="PT30M",
+        )
+
         today0 = _local_midnight(now_local())
         tomorrow0 = today0 + timedelta(days=1)
 
         kwh = 0.0
+        reading_count = 0
+
         for ts, val in rdgs:
             ts_local = ts.astimezone(zone)
-            if today0 <= ts_local < tomorrow0:
-                kwh += float(getattr(val, "value", val))
 
-        rate = store["gas"]["last_rate"] or 0.0
-        sc = store["gas"]["standing_charge"] or 0.0
+            if not (today0 <= ts_local < tomorrow0):
+                continue
 
-        cost = (kwh * rate) + sc
+            try:
+                reading = float(getattr(val, "value", val))
+            except (TypeError, ValueError):
+                continue
 
+            kwh += reading
+            reading_count += 1
+
+        # A genuine zero-use day is valid, especially during summer.
+        # We only treat a completely empty reading response as unavailable.
+        if not rdgs:
+            raise HTTPException(
+                status_code=503,
+                detail="No gas readings returned by Bright",
+            )
+
+        rate = float(store["gas"].get("last_rate") or 0.0)
+        standing_charge = float(
+            store["gas"].get("standing_charge") or 0.0
+        )
+
+        cost = (kwh * rate) + standing_charge
 
         payload = {
             "kwh": round(kwh, 6),
             "rate": rate,
-            "standing_charge": sc,
+            "standing_charge": standing_charge,
             "cost_total": round(cost, 6),
-            "updated_utc": store["last_update"]
+            "reading_count": reading_count,
+            "updated_utc": store["last_update"],
         }
 
-        mqtt_pub("gas/cost_today", {
-            "kwh": round(kwh, 3),
-            "cost_total": round(cost, 2),
-            "updated_utc": store["last_update"]
-        })
+        mqtt_pub(
+            "gas/cost_today",
+            {
+                "kwh": round(kwh, 3),
+                "cost_total": round(cost, 2),
+                "updated_utc": store["last_update"],
+            },
+        )
 
         return payload
 
-        except HTTPException:
-            raise
-        
-        except Exception as e:
-            logger.exception(
-                "GAS COST: failed to calculate today's usage: %s",
-                e,
-            )
-        
-            # Do not publish a false zero. Retain the last valid MQTT state.
-            raise HTTPException(
-                status_code=503,
-                detail="Gas consumption data temporarily unavailable",
-            )
+    except HTTPException:
+        # Preserve deliberate FastAPI errors such as 503.
+        # Do not publish a false zero.
+        raise
 
+    except Exception as e:
+        logger.exception(
+            "GAS COST: failed to calculate today's usage: %s",
+            e,
+        )
+
+        # Leave the last valid retained MQTT value untouched.
+        raise HTTPException(
+            status_code=503,
+            detail="Gas consumption data temporarily unavailable",
+        )
 @app.get("/debug/entities")
 def debug_entities():
     """List virtual entities/resources and any names we see (helps discovery)."""
