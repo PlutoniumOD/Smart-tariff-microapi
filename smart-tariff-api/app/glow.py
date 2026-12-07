@@ -3,6 +3,9 @@
 
 import datetime
 from glowmarkt import BrightClient
+import logging
+
+logger = logging.getLogger("smart-tariff")
 
 class GlowClient:
     """
