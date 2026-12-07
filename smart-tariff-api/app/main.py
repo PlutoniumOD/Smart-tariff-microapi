@@ -937,10 +937,10 @@ def gas_cost_today():
     try:
         gr = glow.get_gas_consumption_resource()
         if not gr:
-    raise HTTPException(
-        status_code=503,
-        detail="Gas consumption resource not available",
-    )
+            raise HTTPException(
+                status_code=503,
+                detail="Gas consumption resource not available",
+            )
 
         rdgs = glow.get_recent_readings(gr, minutes=24*60, period="PT30M")
         today0 = _local_midnight(now_local())
