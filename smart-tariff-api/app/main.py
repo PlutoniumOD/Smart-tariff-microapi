@@ -625,7 +625,7 @@ def poll_bright():
                 pass
     
         # GAS: leave as-is for now (you can convert pence->GBP when HAN is back)
-        gr = glow.get_gas_resource()
+        gr = glow.get_gas_consumption_resource()
         if gr:
             try:
                 tg = glow.get_tariff(gr)
@@ -935,9 +935,12 @@ def electricity_cost_today():
 def gas_cost_today():
     """Compute today's gas cost with single rate + standing charge."""
     try:
-        gr = glow.get_gas_resource()
+        gr = glow.get_gas_consumption_resource()
         if not gr:
-            raise HTTPException(503, "Gas resource not available")
+    raise HTTPException(
+        status_code=503,
+        detail="Gas consumption resource not available",
+    )
 
         rdgs = glow.get_recent_readings(gr, minutes=24*60, period="PT30M")
         today0 = _local_midnight(now_local())
@@ -1074,6 +1077,50 @@ def debug_solar():
     status = sp.get_status()
     return status
 
+@app.get("/debug/gas/resources")
+def debug_gas_resources():
+    if glow is None:
+        raise HTTPException(
+            status_code=503,
+            detail="Bright client unavailable",
+        )
+
+    entities = glow.cli.get_virtual_entities()
+    resources = []
+
+    for entity in entities:
+        for resource in entity.get_resources():
+            resources.append(
+                {
+                    "entity": getattr(entity, "name", None),
+                    "resource_name": getattr(resource, "name", None),
+                    "resource_type": type(resource).__name__,
+                    "resource_id": getattr(
+                        resource,
+                        "resource_id",
+                        None,
+                    ),
+                }
+            )
+
+    selected_consumption = (
+        glow.get_gas_consumption_resource()
+    )
+    selected_cost = glow.get_gas_cost_resource()
+
+    return {
+        "resources": resources,
+        "selected_consumption": getattr(
+            selected_consumption,
+            "name",
+            None,
+        ),
+        "selected_cost": getattr(
+            selected_cost,
+            "name",
+            None,
+        ),
+    }
 # ---------- Store debug helpers ----------
 
 @app.get("/debug/store/show")
