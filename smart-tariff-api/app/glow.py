@@ -38,7 +38,49 @@ class GlowClient:
     # Gas (not currently derived)
     def get_gas_resource(self):
         return self._first_resource_matching("gas")
+   
+    def get_gas_consumption_resource(self):
+        """
+        Return the Bright resource for gas consumption, never gas cost.
+        """
+        try:
+            entities = self.cli.get_virtual_entities()
+    
+            for entity in entities:
+                for resource in entity.get_resources():
+                    name = str(
+                        getattr(resource, "name", "")
+                    ).strip().lower()
+    
+                    if name == "gas consumption":
+                        return resource
+    
+            return None
+    
+        except Exception:
+            return None
 
+    def get_gas_cost_resource(self):
+    """
+    Return the Bright resource for gas cost.
+    """
+    try:
+        entities = self.cli.get_virtual_entities()
+
+        for entity in entities:
+            for resource in entity.get_resources():
+                name = str(
+                    getattr(resource, "name", "")
+                ).strip().lower()
+
+                if name == "gas cost":
+                    return resource
+
+        return None
+
+    except Exception:
+        return None
+        
     # ---------- Tariff (rare in DCC, mostly for non-DCC imports) ----------
 
     def get_tariff(self, resource):
